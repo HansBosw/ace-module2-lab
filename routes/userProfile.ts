@@ -7,6 +7,8 @@ import { type Request, type Response, type NextFunction } from 'express'
 import { AllHtmlEntities as Entities } from 'html-entities'
 import config from 'config'
 import fs from 'node:fs/promises'
+// @ts-expect-error FIXME due to non-existing type definitions for notevil
+import { eval as safeEval } from 'notevil'
 
 import * as challengeUtils from '../lib/challengeUtils'
 import { themes } from '../views/themes/themes'
@@ -19,6 +21,31 @@ const entities = new Entities()
 
 function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
+}
+
+const isSafeCode = (code: string): boolean => {
+  const forbiddenPatterns = [
+    'prototype',
+    'constructor',
+    '__proto__',
+    'process',
+    'require',
+    'global',
+    'window',
+    'Function',
+    'eval',
+    'exec',
+    'spawn',
+    'child_process',
+    'fs',
+    'os',
+    'path',
+    'mainModule',
+    'module',
+    'define'
+  ]
+  const lowerCode = code.toLowerCase()
+  return !forbiddenPatterns.some(pattern => lowerCode.includes(pattern))
 }
 
 export function getUserProfile () {
@@ -55,10 +82,10 @@ export function getUserProfile () {
       req.app.locals.abused_ssti_bug = true
       const code = username?.substring(2, username.length - 1)
       try {
-        if (!code) {
-          throw new Error('Username is null')
+        if (!code || !isSafeCode(code)) {
+          throw new Error('Username is null or contains forbidden code')
         }
-        username = eval(code) // eslint-disable-line no-eval
+        username = safeEval(code)
       } catch (err) {
         username = '\\' + username
       }
